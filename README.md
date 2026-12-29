@@ -2,6 +2,8 @@
 
 **Chat with any GitHub repo — public or private — or your own documents.**
 
+▶️ **Live demo:** https://lansdownian-repomind.hf.space/ (free Hugging Face Space; first load may take a moment while it wakes)
+
 Paste a GitHub repo URL (or upload PDFs, Word docs, slides, spreadsheets…)
 and ask questions in plain language. Answers are grounded in the ingested
 sources with citations like `[source: src/billing.py, lines 1-40]` or
