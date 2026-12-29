@@ -4,7 +4,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY src ./src
-COPY README.md PROJECT_GUIDE.md LICENSE ./
+COPY README.md PROJECT_GUIDE.md STUDY_GUIDE.md LICENSE ./
 
 ENV PYTHONPATH=/app/src \
     REPOMIND_EMBEDDINGS=fastembed \

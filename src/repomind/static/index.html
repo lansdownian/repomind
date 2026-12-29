@@ -47,7 +47,7 @@
   .msg { max-width:820px; padding:12px 16px; border-radius:14px; line-height:1.55;
     white-space:pre-wrap; word-break:break-word; font-size:15px; }
   .msg.user { align-self:flex-end; background:linear-gradient(90deg,var(--accent),var(--accent2)); color:#fff; }
-  .msg.bot { align-self:flex-start; background:var(--panel); border:1px solid var(--border); }
+  .msg.reply { align-self:flex-start; background:var(--panel); border:1px solid var(--border); }
   .msg .cite { color:var(--accent); font-size:12.5px; }
   #composer { display:flex; gap:10px; padding:14px 20px; border-top:1px solid var(--border); }
   #composer input { flex:1; margin:0; }
@@ -56,7 +56,7 @@
 </head>
 <body>
 <header>
-  <h1>🧠 RepoMind</h1>
+  <h1>RepoMind</h1>
   <span>Chat with any GitHub repo or your documents — grounded answers with citations.</span>
 </header>
 <main>
@@ -95,7 +95,7 @@
     </div>
     <div id="llmStatus"></div>
     <p class="note" id="llmNote"></p>
-    <p class="note">🔐 Your key is held only in this server's memory —
+    <p class="note">Your key is held only in this server's memory —
       never stored, logged, or shown again — and is sent only to the
       provider you pick. On a public demo, prefer running RepoMind
       locally for key use.</p>
@@ -106,7 +106,7 @@
 
   <section id="chatwrap">
     <div id="chat">
-      <div class="msg bot">Hi! I'm RepoMind. Ingest a GitHub repo (public, or private with a token) or upload documents like PDFs and Word files, then ask me anything about them. I remember the last few messages, so follow-ups like “explain that file more” just work.</div>
+      <div class="msg reply">Hi! I'm RepoMind. Ingest a GitHub repo (public, or private with a token) or upload documents like PDFs and Word files, then ask me anything about them. I remember the last few messages, so follow-ups like “explain that file more” just work.</div>
     </div>
     <form id="composer">
       <input id="message" type="text" autocomplete="off"
@@ -127,8 +127,8 @@ async function refreshSources() {
   for (const s of sources) {
     const div = document.createElement("div");
     div.className = "source";
-    div.innerHTML = `<b>${s.kind === "github" ? "🐙" : "📄"} ${escapeHtml(s.name)}</b>
-      <div class="meta"><span>${s.files} file(s) · ${s.chunks} chunks</span>
+    div.innerHTML = `<b>${escapeHtml(s.name)}</b>
+      <div class="meta"><span>${s.kind} · ${s.files} file(s) · ${s.chunks} chunks</span>
       <button class="ghost" data-id="${s.id}">remove</button></div>`;
     div.querySelector("button").onclick = async e => {
       await fetch("/sources/" + e.target.dataset.id, { method: "DELETE" });
@@ -149,10 +149,10 @@ $("ingestRepo").onclick = async () => {
       body: JSON.stringify({ url, token: $("token").value }) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.detail || "Ingestion failed");
-    status(`✅ Indexed ${data.source.name}: ${data.source.files} files, ${data.source.chunks} chunks.`);
+    status(`Indexed ${data.source.name}: ${data.source.files} files, ${data.source.chunks} chunks.`);
     $("token").value = "";  // don't keep the token sitting in the page
     refreshSources();
-  } catch (e) { status("⚠️ " + e.message); }
+  } catch (e) { status(e.message); }
   btn.disabled = false;
 };
 
@@ -174,10 +174,10 @@ async function upload(files) {
     const data = await r.json();
     if (!r.ok) throw new Error(data.detail || "Upload failed");
     const names = data.sources.map(s => s.name).join(", ");
-    status("✅ Indexed: " + names +
-      (data.errors.length ? "\n⚠️ " + data.errors.map(e => e.file + ": " + e.error).join("\n") : ""));
+    status("Indexed: " + names +
+      (data.errors.length ? "\n" + data.errors.map(e => e.file + ": " + e.error).join("\n") : ""));
     refreshSources();
-  } catch (e) { status("⚠️ " + e.message); }
+  } catch (e) { status(e.message); }
 }
 
 function addMsg(text, who, citations = [], engine = "", note = "") {
@@ -208,16 +208,16 @@ $("composer").onsubmit = async e => {
   const message = $("message").value.trim(); if (!message) return;
   $("message").value = "";
   addMsg(message, "user");
-  const pending = addMsg("Thinking…", "bot");
+  const pending = addMsg("Thinking…", "reply");
   try {
     const r = await fetch("/chat", { method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session_id: sessionId, message }) });
     const data = await r.json();
     pending.remove();
-    addMsg(data.answer || data.detail || "Something went wrong.", "bot",
+    addMsg(data.answer || data.detail || "Something went wrong.", "reply",
            data.citations || [], data.engine || "", data.note || "");
-  } catch (err) { pending.textContent = "⚠️ " + err.message; }
+  } catch (err) { pending.textContent = err.message; }
 };
 // ---- LLM settings -------------------------------------------------------
 let llmProviders = [];
@@ -274,15 +274,15 @@ $("llmSave").onclick = async () => {
     const data = await llmCall("/llm/settings", "POST", llmPayload());
     $("llmKey").value = "";  // don't keep the key sitting in the page
     showLlmSettings(data.settings);
-    llmStatus($("llmStatus").textContent + "\n✅ Saved as default.");
-  } catch (e) { llmStatus("⚠️ " + e.message); }
+    llmStatus($("llmStatus").textContent + "\nSaved as default.");
+  } catch (e) { llmStatus(e.message); }
 };
 $("llmTest").onclick = async () => {
   llmStatus("Testing…");
   try {
     const data = await llmCall("/llm/test", "POST", llmPayload());
     llmStatus(data.message);
-  } catch (e) { llmStatus("⚠️ " + e.message); }
+  } catch (e) { llmStatus(e.message); }
 };
 $("llmClear").onclick = async () => {
   try {
@@ -290,7 +290,7 @@ $("llmClear").onclick = async () => {
     $("llmKey").value = "";
     $("llmProvider").value = "none"; syncLlmFields();
     showLlmSettings(data.settings);
-  } catch (e) { llmStatus("⚠️ " + e.message); }
+  } catch (e) { llmStatus(e.message); }
 };
 
 async function initLlm() {

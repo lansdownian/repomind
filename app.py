@@ -40,8 +40,8 @@ def ingest_repo(url: str, token: str) -> str:
     try:
         source = mind.ingest_github(url.strip(), token=token.strip())
     except GitHubError as exc:
-        return f"⚠️ {exc}"
-    return (f"✅ Indexed {source.name}: {source.file_count} files, "
+        return f"Error: {exc}"
+    return (f"Indexed {source.name}: {source.file_count} files, "
             f"{source.chunk_count} chunks. Ask away below!")
 
 
@@ -58,9 +58,9 @@ def ingest_files(files) -> str:
             done.append(f"{name} ({source.chunk_count} chunks)")
         except (DocumentError, OSError) as exc:
             errors.append(f"{name}: {exc}")
-    msg = "✅ Indexed: " + ", ".join(done) if done else ""
+    msg = "Indexed: " + ", ".join(done) if done else ""
     if errors:
-        msg += "\n⚠️ " + "\n".join(errors)
+        msg += "\n" + "\n".join(errors)
     return msg or "Nothing indexed."
 
 
@@ -106,9 +106,9 @@ def save_llm(provider_id, model, custom_model, api_key, base_url):
             provider_id, model=_chosen_model(model, custom_model),
             api_key=api_key, base_url=base_url)
     except LLMError as exc:
-        return f"⚠️ {exc}", api_key
+        return f"Error: {exc}", api_key
     # Clear the key field so it doesn't sit in the page.
-    return "✅ Saved as default. " + _settings_line(settings), ""
+    return "Saved as default. " + _settings_line(settings), ""
 
 
 def test_llm(provider_id, model, custom_model, api_key, base_url):
@@ -117,7 +117,7 @@ def test_llm(provider_id, model, custom_model, api_key, base_url):
             provider_id, model=_chosen_model(model, custom_model),
             api_key=api_key, base_url=base_url)
     except LLMError as exc:
-        return f"⚠️ {exc}"
+        return f"Error: {exc}"
 
 
 def clear_llm():
@@ -128,7 +128,7 @@ def clear_llm():
 
 with gr.Blocks(title="RepoMind") as demo:
     gr.Markdown(
-        "# 🧠 RepoMind\n"
+        "# RepoMind\n"
         "Chat with any GitHub repo or your documents (PDF, Word, "
         "PowerPoint, Excel, CSV, text, code). Answers cite their "
         "sources, and the chat remembers the last few messages."
@@ -149,7 +149,7 @@ with gr.Blocks(title="RepoMind") as demo:
             status = gr.Textbox(label="Status", interactive=False)
             repo_btn.click(ingest_repo, [repo_url, token], status)
             upload_btn.click(ingest_files, uploads, status)
-            with gr.Accordion("⚙️ LLM Settings", open=False):
+            with gr.Accordion("LLM Settings", open=False):
                 llm_provider = gr.Dropdown(
                     label="Provider", choices=PROVIDER_CHOICES,
                     value=mind.llm.provider_id)

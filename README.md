@@ -1,8 +1,11 @@
-# 🧠 RepoMind
+# RepoMind
 
 **Chat with any GitHub repo — public or private — or your own documents.**
 
-▶️ **Live demo:** https://lansdownian-repomind.hf.space/ (free Hugging Face Space; first load may take a moment while it wakes)
+**Live demo:** https://lansdownian-repomind.hf.space/ (free Hugging Face Space; first load may take a moment while it wakes)
+
+Studying the project? [STUDY_GUIDE.md](STUDY_GUIDE.md) explains every
+concept used here and how the pieces fit together.
 
 Paste a GitHub repo URL (or upload PDFs, Word docs, slides, spreadsheets…)
 and ask questions in plain language. Answers are grounded in the ingested
@@ -90,7 +93,7 @@ private repos, and use a narrowly-scoped, short-lived token.
 
 ## LLM Settings
 
-In the web UI (sidebar) or Gradio app (⚙️ LLM Settings), pick a provider
+In the web UI (sidebar) or Gradio app (LLM Settings), pick a provider
 and model, paste your API key, **Test connection**, then **Set as
 default**. Answers then show which engine replied (e.g. *via Anthropic
 Claude claude-sonnet-5-5*); if the provider errors or times out, RepoMind
@@ -170,7 +173,10 @@ Chat ──► session memory ──► follow-up rewrite ──► hybrid retri
         ──► grounded answer + citations (extractive or LLM)
 ```
 
-See [PROJECT_GUIDE.md](PROJECT_GUIDE.md) for the full code walkthrough.
+See [PROJECT_GUIDE.md](PROJECT_GUIDE.md) for the code walkthrough and
+[STUDY_GUIDE.md](STUDY_GUIDE.md) for the concepts behind it — RAG,
+chunking, TF-IDF, embeddings, hybrid retrieval, chat memory, and the
+security model, explained in depth.
 
 ## Tests
 

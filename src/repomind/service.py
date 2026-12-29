@@ -208,7 +208,7 @@ class RepoMind:
                     results=results)
                 engine = self.llm.engine_label
             except llm_mod.LLMError as exc:
-                note = (f"⚠️ {exc} Answered extractively instead — check "
+                note = (f"{exc} Answered extractively instead — check "
                         "LLM Settings.")
         if not text:
             text = answer_mod.compose_extractive(rewritten, results)

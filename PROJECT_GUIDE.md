@@ -1,7 +1,9 @@
 # RepoMind — Project Guide
 
-Everything about how RepoMind works, how the code flows, and how to run it
-on your own laptop. For the short version, see [README.md](README.md).
+How RepoMind is put together, how a request moves through the code,
+and how to run it on your own laptop. For the short version see
+[README.md](README.md); for the underlying concepts (RAG, TF-IDF,
+embeddings, fusion, memory) see [STUDY_GUIDE.md](STUDY_GUIDE.md).
 
 ## What it does
 

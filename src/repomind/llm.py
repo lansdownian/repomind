@@ -434,4 +434,4 @@ def test_connection(settings: LLMSettings, timeout: float = 30.0) -> str:
             "messages": [{"role": "user", "content": "Reply with OK."}],
         }, timeout)
         _parse_openai(data, settings)
-    return f"✅ Connected to {settings.engine_label}."
+    return f"Connected to {settings.engine_label}."

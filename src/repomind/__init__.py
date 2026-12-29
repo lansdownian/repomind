@@ -1,6 +1,7 @@
-"""RepoMind: chat with any public GitHub repo or your own documents.
+"""RepoMind: chat with a GitHub repo or your own documents.
 
-Ingest a public GitHub repository (by URL) and/or upload documents
+Ingest a GitHub repository (public by URL, private with a token)
+and/or upload documents
 (PDF, Word, PowerPoint, Excel, CSV, text, code...), then ask questions.
 Answers are grounded in retrieved chunks with citations, and the chat
 remembers the last several turns so follow-ups feel natural.
