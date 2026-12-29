@@ -21,8 +21,12 @@
   #side { border-right:1px solid var(--border); padding:16px; overflow-y:auto; background:var(--panel); }
   #side h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:18px 0 8px; }
   #side h2:first-child { margin-top:0; }
-  input[type=text], input[type=password] { width:100%; padding:10px; border-radius:8px;
+  input[type=text], input[type=password], select { width:100%; padding:10px; border-radius:8px;
     border:1px solid var(--border); background:var(--panel2); color:var(--text); margin-bottom:8px; }
+  .row { display:flex; gap:8px; } .row button { flex:1; }
+  button.secondary { background:transparent; border:1px solid var(--border); color:var(--text); }
+  #llmStatus { font-size:13px; color:var(--muted); min-height:18px; margin-top:8px; white-space:pre-wrap; }
+  .msg .engine { color:var(--muted); font-size:12px; margin-top:6px; }
   button { background:linear-gradient(90deg,var(--accent),var(--accent2)); color:#fff; border:0;
     padding:10px 14px; border-radius:8px; cursor:pointer; font-weight:600; width:100%; }
   button:disabled { opacity:.55; cursor:wait; }
@@ -72,6 +76,29 @@
     <input id="files" type="file" multiple hidden
       accept=".pdf,.docx,.pptx,.xlsx,.csv,.tsv,.txt,.md,.html,.json,.py,.js,.ts,.java,.go,.rs,.rb,.php,.sh,.sql,.yaml,.yml,.toml,.xml,.css">
     <div id="status"></div>
+
+    <h2>3 · LLM settings</h2>
+    <select id="llmProvider"></select>
+    <select id="llmModel"></select>
+    <input id="llmCustomModel" type="text" autocomplete="off"
+           placeholder="Custom model id (optional, overrides list)">
+    <input id="llmKey" type="password" autocomplete="off"
+           placeholder="API key">
+    <input id="llmBaseUrl" type="text" autocomplete="off"
+           placeholder="Base URL">
+    <div class="row">
+      <button id="llmSave">Set as default</button>
+      <button id="llmTest" class="secondary">Test connection</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="llmClear" class="secondary">Clear key · use extractive</button>
+    </div>
+    <div id="llmStatus"></div>
+    <p class="note" id="llmNote"></p>
+    <p class="note">🔐 Your key is held only in this server's memory —
+      never stored, logged, or shown again — and is sent only to the
+      provider you pick. On a public demo, prefer running RepoMind
+      locally for key use.</p>
 
     <h2>Ingested sources</h2>
     <div id="sources"><p class="note">Nothing yet. Add a repo or a document to begin.</p></div>
@@ -153,7 +180,7 @@ async function upload(files) {
   } catch (e) { status("⚠️ " + e.message); }
 }
 
-function addMsg(text, who, citations = []) {
+function addMsg(text, who, citations = [], engine = "", note = "") {
   const div = document.createElement("div");
   div.className = "msg " + who;
   div.textContent = text;
@@ -163,6 +190,13 @@ function addMsg(text, who, citations = []) {
     c.textContent = citations.join("  ");
     div.appendChild(document.createElement("br"));
     div.appendChild(c);
+  }
+  if (engine || note) {
+    const e = document.createElement("div");
+    e.className = "engine";
+    e.textContent = (note ? note + " " : "") +
+      (engine ? "via " + engine : "");
+    div.appendChild(e);
   }
   $("chat").appendChild(div);
   $("chat").scrollTop = $("chat").scrollHeight;
@@ -181,10 +215,101 @@ $("composer").onsubmit = async e => {
       body: JSON.stringify({ session_id: sessionId, message }) });
     const data = await r.json();
     pending.remove();
-    addMsg(data.answer || data.detail || "Something went wrong.", "bot", data.citations || []);
+    addMsg(data.answer || data.detail || "Something went wrong.", "bot",
+           data.citations || [], data.engine || "", data.note || "");
   } catch (err) { pending.textContent = "⚠️ " + err.message; }
 };
+// ---- LLM settings -------------------------------------------------------
+let llmProviders = [];
+const llmStatus = t => $("llmStatus").textContent = t;
+const currentProvider = () =>
+  llmProviders.find(p => p.id === $("llmProvider").value) || {};
+
+function syncLlmFields() {
+  const p = currentProvider();
+  $("llmModel").innerHTML = (p.models || [])
+    .map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+  $("llmModel").style.display = (p.models || []).length ? "" : "none";
+  $("llmCustomModel").style.display = p.allow_custom_model ? "" : "none";
+  $("llmCustomModel").placeholder = (p.models || []).length
+    ? "Custom model id (optional, overrides list)" : "Model id";
+  $("llmKey").style.display = p.id === "none" ? "none" : "";
+  $("llmKey").placeholder = p.requires_key
+    ? `API key${p.env_key ? " (or set " + p.env_key + ")" : ""}`
+    : "API key (optional)";
+  $("llmBaseUrl").style.display = p.show_base_url ? "" : "none";
+  if (p.default_base_url && !$("llmBaseUrl").value)
+    $("llmBaseUrl").value = p.default_base_url;
+  $("llmNote").textContent = p.note || "";
+}
+
+function showLlmSettings(s) {
+  llmStatus(s.provider === "none"
+    ? "Active: extractive (no LLM, no key)"
+    : `Active: ${s.provider_name} · ${s.model}` +
+      (s.key_set ? ` · key ${s.key_hint} (${s.key_source})` : " · no key"));
+}
+
+function llmPayload() {
+  return {
+    provider: $("llmProvider").value,
+    model: $("llmCustomModel").value.trim() || $("llmModel").value || "",
+    api_key: $("llmKey").value,
+    base_url: $("llmBaseUrl").value.trim(),
+  };
+}
+
+async function llmCall(path, method, payload) {
+  const r = await fetch(path, { method,
+    headers: { "Content-Type": "application/json" },
+    body: payload ? JSON.stringify(payload) : undefined });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.detail || "Request failed");
+  return data;
+}
+
+$("llmProvider").onchange = () => { $("llmBaseUrl").value = ""; syncLlmFields(); };
+$("llmSave").onclick = async () => {
+  try {
+    const data = await llmCall("/llm/settings", "POST", llmPayload());
+    $("llmKey").value = "";  // don't keep the key sitting in the page
+    showLlmSettings(data.settings);
+    llmStatus($("llmStatus").textContent + "\n✅ Saved as default.");
+  } catch (e) { llmStatus("⚠️ " + e.message); }
+};
+$("llmTest").onclick = async () => {
+  llmStatus("Testing…");
+  try {
+    const data = await llmCall("/llm/test", "POST", llmPayload());
+    llmStatus(data.message);
+  } catch (e) { llmStatus("⚠️ " + e.message); }
+};
+$("llmClear").onclick = async () => {
+  try {
+    const data = await llmCall("/llm/settings", "DELETE");
+    $("llmKey").value = "";
+    $("llmProvider").value = "none"; syncLlmFields();
+    showLlmSettings(data.settings);
+  } catch (e) { llmStatus("⚠️ " + e.message); }
+};
+
+async function initLlm() {
+  const { providers } = await (await fetch("/llm/providers")).json();
+  llmProviders = providers;
+  $("llmProvider").innerHTML = providers
+    .map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("");
+  const { settings } = await (await fetch("/llm/settings")).json();
+  $("llmProvider").value = settings.provider;
+  syncLlmFields();
+  if (settings.model && ![...$("llmModel").options].some(o => o.value === settings.model))
+    $("llmCustomModel").value = settings.model;
+  else if (settings.model) $("llmModel").value = settings.model;
+  if (settings.base_url) $("llmBaseUrl").value = settings.base_url;
+  showLlmSettings(settings);
+}
+
 refreshSources();
+initLlm();
 </script>
 </body>
 </html>

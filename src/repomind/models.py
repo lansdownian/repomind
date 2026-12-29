@@ -88,6 +88,8 @@ class ChatResult:
     grounded: bool
     rewritten_query: str
     sources_used: list[str] = field(default_factory=list)
+    engine: str = "extractive"  # e.g. "Anthropic Claude claude-sonnet-5-5"
+    note: str = ""  # e.g. LLM fallback explanation, key-free
 
     def to_dict(self) -> dict:
         return {
@@ -97,4 +99,6 @@ class ChatResult:
             "grounded": self.grounded,
             "rewritten_query": self.rewritten_query,
             "sources_used": self.sources_used,
+            "engine": self.engine,
+            "note": self.note,
         }

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from .documents import DocumentError
 from .github_ingest import GitHubError
+from .llm import LLMError
 from .service import RepoMind
 
 app = FastAPI(title="RepoMind", version="0.1.0")
@@ -28,6 +29,22 @@ class GitHubIngestRequest(BaseModel):
 class ChatRequest(BaseModel):
     session_id: str = Field(default="default")
     message: str
+
+
+class LLMSettingsRequest(BaseModel):
+    provider: str
+    model: str = ""
+    # Optional; held in server memory only, never stored/logged/echoed.
+    api_key: str = ""
+    base_url: str = ""
+
+
+class LLMTestRequest(BaseModel):
+    # All optional: empty body tests the currently saved settings.
+    provider: str = ""
+    model: str = ""
+    api_key: str = ""
+    base_url: str = ""
 
 
 @app.get("/health")
@@ -86,6 +103,41 @@ def chat(req: ChatRequest) -> dict:
 @app.get("/chat/{session_id}/history")
 def chat_history(session_id: str) -> dict:
     return {"history": mind.history(session_id)}
+
+
+@app.get("/llm/providers")
+def llm_providers() -> dict:
+    return {"providers": mind.llm_providers()}
+
+
+@app.get("/llm/settings")
+def get_llm_settings() -> dict:
+    return {"settings": mind.llm_settings()}
+
+
+@app.post("/llm/settings")
+def set_llm_settings(req: LLMSettingsRequest) -> dict:
+    try:
+        settings = mind.set_llm(req.provider, model=req.model,
+                                api_key=req.api_key, base_url=req.base_url)
+    except LLMError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"settings": settings}
+
+
+@app.post("/llm/test")
+def test_llm(req: LLMTestRequest) -> dict:
+    try:
+        message = mind.test_llm(req.provider, model=req.model,
+                                api_key=req.api_key, base_url=req.base_url)
+    except LLMError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "message": message}
+
+
+@app.delete("/llm/settings")
+def clear_llm_settings() -> dict:
+    return {"settings": mind.clear_llm()}
 
 
 @app.get("/", response_class=HTMLResponse)

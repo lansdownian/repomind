@@ -18,6 +18,7 @@ from .github_ingest import (
     load_local_repo,
     parse_github_url,
 )
+from . import llm as llm_mod
 from .memory import SessionMemory, rewrite_query
 from .models import ChatResult, ChatTurn, Section, Source
 from .store import ChunkStore
@@ -34,6 +35,48 @@ class RepoMind:
             qdrant_path=self.config.qdrant_path,
         )
         self.memory = SessionMemory(self.config.memory_turns)
+        # Active LLM choice; any API key lives only in this in-memory
+        # object (see llm.py security model).
+        self.llm = llm_mod.settings_from_env(
+            provider_id=self.config.llm_provider,
+            model=self.config.llm_model,
+            base_url=self.config.llm_base_url,
+            legacy_openai_key=self.config.openai_api_key,
+            legacy_openai_model=self.config.openai_model,
+        )
+
+    # -- LLM settings ------------------------------------------------------
+    def llm_providers(self) -> list[dict]:
+        return [p.to_dict() for p in llm_mod.PROVIDERS]
+
+    def llm_settings(self) -> dict:
+        return self.llm.to_dict()
+
+    def set_llm(self, provider: str, model: str = "",
+                api_key: Optional[str] = None,
+                base_url: str = "") -> dict:
+        """Set the default LLM. Key kept in memory only, never returned."""
+        self.llm = llm_mod.build_settings(
+            provider, model=model, api_key=api_key, base_url=base_url,
+            current=self.llm)
+        return self.llm.to_dict()
+
+    def clear_llm(self) -> dict:
+        """Remove any held key and revert to extractive answers."""
+        self.llm = llm_mod.LLMSettings()
+        return self.llm.to_dict()
+
+    def test_llm(self, provider: str = "", model: str = "",
+                 api_key: Optional[str] = None,
+                 base_url: str = "") -> str:
+        """Ping the given (or current) settings without saving them."""
+        if provider:
+            settings = llm_mod.build_settings(
+                provider, model=model, api_key=api_key, base_url=base_url,
+                current=self.llm)
+        else:
+            settings = self.llm
+        return llm_mod.test_connection(settings)
 
     # -- Ingestion ---------------------------------------------------------
     def _index_download(self, download: RepoDownload, origin: str) -> Source:
@@ -156,14 +199,17 @@ class RepoMind:
             return result
 
         text = None
-        if self.config.openai_api_key:
-            text = answer_mod.compose_with_openai(
-                api_key=self.config.openai_api_key,
-                model=self.config.openai_model,
-                message=message,
-                history=history,
-                results=results,
-            )
+        engine = "extractive"
+        note = ""
+        if self.llm.active:
+            try:
+                text = llm_mod.compose_answer(
+                    self.llm, message=message, history=history,
+                    results=results)
+                engine = self.llm.engine_label
+            except llm_mod.LLMError as exc:
+                note = (f"⚠️ {exc} Answered extractively instead — check "
+                        "LLM Settings.")
         if not text:
             text = answer_mod.compose_extractive(rewritten, results)
 
@@ -178,6 +224,8 @@ class RepoMind:
             grounded=True,
             rewritten_query=rewritten,
             sources_used=sorted({r.chunk.source_name for r in results[:4]}),
+            engine=engine,
+            note=note,
         )
         self._remember(session_id, message, result)
         return result
@@ -203,5 +251,6 @@ class RepoMind:
             "chunks": len(self.store.chunks),
             "embedding_backend": self.store.embedder.name,
             "vector_backend": self.store.backend,
-            "llm_answers": bool(self.config.openai_api_key),
+            "llm_answers": self.llm.active,
+            "llm_engine": self.llm.engine_label,
         }

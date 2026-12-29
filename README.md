@@ -12,9 +12,12 @@ messages**, so follow-ups like *“explain that file more”* or *“what about
 its tests?”* work naturally. When the sources don't contain the answer,
 RepoMind says so instead of hallucinating.
 
-No API key required: by default answers are extractive and cited. Set
-`OPENAI_API_KEY` for more natural LLM-composed answers over the same
-retrieved context.
+No API key required: by default answers are extractive and cited. For
+more natural, conversational answers, open **LLM Settings** in the UI and
+pick a provider — OpenAI, Anthropic Claude, Sarvam AI, Google Gemini,
+Groq, OpenRouter, local Ollama, or any OpenAI-compatible endpoint — paste
+your API key, and set it as the default. The LLM composes answers over
+the same retrieved context, still citing sources.
 
 ## Features
 
@@ -34,6 +37,11 @@ retrieved context.
   from recent turns.
 - **Grounded answers** — citations on every answer, confidence scoring,
   and a polite refusal when retrieval is too weak.
+- **LLM Settings** — choose from 8 providers (OpenAI, Claude, Sarvam,
+  Gemini, Groq, OpenRouter, Ollama, custom OpenAI-compatible) or stay
+  extractive; curated model lists plus custom model ids, test-connection
+  button, and automatic fallback to extractive answers if the provider
+  errors. Keys are held in server memory only (see below).
 - **Three interfaces** — FastAPI + single-page web chat UI, a CLI demo,
   and a Gradio `app.py` ready for a free Hugging Face Spaces demo.
 
@@ -80,6 +88,37 @@ field after a successful ingest. Still, treat any token you paste into a
 hosted demo as exposed to that host — prefer running RepoMind locally for
 private repos, and use a narrowly-scoped, short-lived token.
 
+## LLM Settings
+
+In the web UI (sidebar) or Gradio app (⚙️ LLM Settings), pick a provider
+and model, paste your API key, **Test connection**, then **Set as
+default**. Answers then show which engine replied (e.g. *via Anthropic
+Claude claude-sonnet-5-5*); if the provider errors or times out, RepoMind
+falls back to an extractive answer with a brief note instead of failing.
+**Clear key** removes the key and reverts to extractive mode.
+
+| Provider | Models (custom ids allowed) | Key |
+|---|---|---|
+| None — Extractive (default) | — | none |
+| OpenAI | `gpt-5-mini`, `gpt-5`, `gpt-4o-mini` | `OPENAI_API_KEY` |
+| Anthropic Claude | `claude-sonnet-5-5`, `claude-haiku-4-5-20251001`, `claude-opus-4-6` | `ANTHROPIC_API_KEY` |
+| Sarvam AI | `sarvam-105b`, `sarvam-105b-conversations` | `SARVAM_API_KEY` |
+| Google Gemini | `gemini-2.5-flash`, `gemini-2.5-pro` | `GEMINI_API_KEY` |
+| Groq | `llama-3.3-70b-versatile`, `llama-3.1-8b-instant` | `GROQ_API_KEY` |
+| OpenRouter | `openai/gpt-5-mini`, `anthropic/claude-sonnet-5-5`, `meta-llama/llama-3.3-70b-instruct` | `OPENROUTER_API_KEY` |
+| Ollama (local) | `llama3.1`, `qwen2.5`, `mistral` | none (base URL configurable) |
+| Custom OpenAI-compatible | any model id | optional (base URL + key) |
+
+**Key security model:** like the GitHub token, your API key is held
+**only in server memory** for the running process — never written to
+disk, the index, logs, or any response (the UI shows only a masked hint
+like `••••abcd`), and the password field is cleared after saving. The key
+is sent only to the provider you selected. On the public demo Space,
+prefer running RepoMind locally for key use. For self-hosting, set
+`REPOMIND_LLM_PROVIDER` / `REPOMIND_LLM_MODEL` plus the provider's key
+env var; the CLI takes `--llm-provider` / `--llm-model` with the key
+from the environment (never as a CLI argument).
+
 ## API
 
 | Endpoint | Description |
@@ -91,6 +130,11 @@ private repos, and use a narrowly-scoped, short-lived token.
 | `DELETE /sources/{id}` | Remove one source (`all` clears everything) |
 | `POST /chat` | `{session_id, message}` → answer, citations, confidence |
 | `GET /chat/{session_id}/history` | Conversation history for a session |
+| `GET /llm/providers` | Provider + model catalogue (no keys) |
+| `GET /llm/settings` | Active provider/model; whether a key is set (masked hint only) |
+| `POST /llm/settings` | `{provider, model?, api_key?, base_url?}` — set the default LLM |
+| `POST /llm/test` | Tiny ping completion (body optional: tests given or saved settings) |
+| `DELETE /llm/settings` | Clear the key, revert to extractive |
 
 ```bash
 curl -X POST localhost:8000/ingest/github \
@@ -108,8 +152,8 @@ curl -X POST localhost:8000/chat \
 |---|---|
 | `REPOMIND_EMBEDDINGS=fastembed` | Semantic embeddings (default: offline hashing) |
 | `REPOMIND_QDRANT=1` / `REPOMIND_QDRANT_URL=…` | Mirror vectors into Qdrant |
-| `OPENAI_API_KEY` | Natural LLM answers (default: extractive, no key) |
-| `REPOMIND_OPENAI_MODEL` | Model for LLM answers (default `gpt-4o-mini`) |
+| `REPOMIND_LLM_PROVIDER` / `REPOMIND_LLM_MODEL` / `REPOMIND_LLM_BASE_URL` | Startup LLM default (e.g. `anthropic`, `claude-sonnet-5-5`) |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `SARVAM_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Provider API keys (a bare `OPENAI_API_KEY` enables OpenAI answers) |
 | `GITHUB_TOKEN` | Default token for private-repo ingestion (self-hosting) |
 | `PORT` | API port (default 8000) |
 
@@ -136,9 +180,9 @@ python -m pytest -q
 ```
 
 The suite runs fully offline: GitHub downloads are mocked (including
-private-repo token handling — header sent, token never persisted/echoed,
-friendly 401/403/404 errors), and PDF/DOCX/PPTX/XLSX fixtures are
-generated in-test.
+private-repo token handling and LLM providers — headers per provider,
+secrets never persisted/echoed, extractive fallback on LLM errors), and
+PDF/DOCX/PPTX/XLSX fixtures are generated in-test.
 
 ## Limitations
 
@@ -148,8 +192,8 @@ generated in-test.
   keep free-tier demos responsive; very large monorepos are sampled,
   docs-first.
 - Scanned-image PDFs have no extractable text (no OCR).
-- Extractive answers quote sources; for fluent synthesis, set
-  `OPENAI_API_KEY`.
+- Extractive answers quote sources; for fluent synthesis, configure a
+  provider in LLM Settings.
 
 ## License
 

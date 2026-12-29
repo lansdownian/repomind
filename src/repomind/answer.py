@@ -1,18 +1,16 @@
-"""Answer composition: extractive + cited by default, optional OpenAI.
+"""Extractive answer composition (the default, no-key engine).
 
-With no API key, answers quote the most relevant lines from retrieved
-chunks with citations — grounded by construction. If OPENAI_API_KEY is
-set, the same retrieved context + chat history is sent to the model for a
-more natural conversational answer, still instructed to cite sources and
-to admit when the sources don't contain the answer.
+Answers quote the most relevant lines from retrieved chunks with
+citations — grounded by construction. When an LLM provider is configured
+in LLM Settings, llm.compose_answer handles composition instead and this
+module is the fallback if the provider call fails.
 """
 
 from __future__ import annotations
 
-import re
 
 from .embeddings import tokenize
-from .models import ChatTurn, RetrievedChunk
+from .models import RetrievedChunk
 
 REFUSAL = (
     "I couldn't find that in the ingested sources. Try rephrasing, or "
@@ -57,49 +55,3 @@ def compose_extractive(query: str, results: list[RetrievedChunk]) -> str:
     )
     return "\n".join(parts)
 
-
-def compose_with_openai(
-    *,
-    api_key: str,
-    model: str,
-    message: str,
-    history: list[ChatTurn],
-    results: list[RetrievedChunk],
-) -> str | None:
-    """Return an LLM answer, or None to fall back to extractive."""
-    try:
-        import httpx
-    except ImportError:
-        return None
-    context = "\n\n".join(
-        f"{r.chunk.citation}\n{r.chunk.text[:1500]}" for r in results[:5]
-    )
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are RepoMind, a friendly assistant answering questions "
-                "about the user's ingested GitHub repos and documents. "
-                "Answer ONLY from the provided context, in a natural "
-                "conversational tone. Cite sources inline like "
-                "[source: path]. If the context doesn't contain the "
-                "answer, say so plainly instead of guessing."
-            ),
-        }
-    ]
-    for turn in history[-8:]:
-        messages.append({"role": turn.role, "content": turn.content[:2000]})
-    messages.append(
-        {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {message}"}
-    )
-    try:
-        resp = httpx.post(
-            "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json={"model": model, "messages": messages, "temperature": 0.2},
-            timeout=60,
-        )
-        resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"].strip()
-    except Exception:
-        return None

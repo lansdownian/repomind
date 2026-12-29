@@ -30,9 +30,16 @@ class Config:
     qdrant_url: str = ""
     qdrant_path: str = ""
 
-    # Optional LLM answer composition
+    # Optional LLM answer composition (see llm.py for providers).
+    # REPOMIND_LLM_PROVIDER/MODEL/BASE_URL pick the startup default; keys
+    # come from per-provider env vars (OPENAI_API_KEY, ANTHROPIC_API_KEY,
+    # SARVAM_API_KEY, GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY).
+    # A bare OPENAI_API_KEY still enables OpenAI answers (legacy behaviour).
+    llm_provider: str = ""
+    llm_model: str = ""
+    llm_base_url: str = ""
     openai_api_key: str = ""
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = ""
 
     github_token: str = ""
 
@@ -43,7 +50,10 @@ class Config:
         cfg.qdrant_url = os.getenv("REPOMIND_QDRANT_URL", "")
         if os.getenv("REPOMIND_QDRANT") == "1" and not cfg.qdrant_url:
             cfg.qdrant_path = os.getenv("REPOMIND_QDRANT_PATH", "data/qdrant")
+        cfg.llm_provider = os.getenv("REPOMIND_LLM_PROVIDER", "")
+        cfg.llm_model = os.getenv("REPOMIND_LLM_MODEL", "")
+        cfg.llm_base_url = os.getenv("REPOMIND_LLM_BASE_URL", "")
         cfg.openai_api_key = os.getenv("OPENAI_API_KEY", "")
-        cfg.openai_model = os.getenv("REPOMIND_OPENAI_MODEL", cfg.openai_model)
+        cfg.openai_model = os.getenv("REPOMIND_OPENAI_MODEL", "")
         cfg.github_token = os.getenv("GITHUB_TOKEN", "")
         return cfg

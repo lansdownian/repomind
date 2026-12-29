@@ -18,8 +18,10 @@ You then chat with those sources. Answers cite exactly where they came
 from (`[source: src/auth.py, lines 12-48]`, `[source: policy.pdf, page 3]`),
 the chat remembers the last ~8 turns per session so follow-ups feel
 natural, and when retrieval is too weak it refuses politely instead of
-hallucinating. No API key is needed; an optional OpenAI key upgrades
-answer fluency.
+hallucinating. No API key is needed; optional **LLM Settings** (OpenAI,
+Anthropic Claude, Sarvam AI, Google Gemini, Groq, OpenRouter, local
+Ollama, or a custom OpenAI-compatible endpoint) upgrade answer fluency
+while keeping the same citations.
 
 ## Run it locally
 
@@ -37,6 +39,8 @@ PYTHONPATH=src python -m repomind.cli --repo https://github.com/owner/repo
 PYTHONPATH=src python -m repomind.cli --repo owner/private-repo --token  # prompts, hidden input
 PYTHONPATH=src python -m repomind.cli --file report.pdf --file notes.docx
 PYTHONPATH=src python -m repomind.cli --local ./some-project
+ANTHROPIC_API_KEY=... PYTHONPATH=src python -m repomind.cli \
+    --llm-provider anthropic --repo owner/repo   # key from env, never an arg
 
 # Option C: offline smoke demo (no network, no key)
 PYTHONPATH=src python scripts/demo.py
@@ -48,9 +52,12 @@ python -m pytest -q
 
 Optional upgrades via environment variables: `REPOMIND_EMBEDDINGS=fastembed`
 (semantic embeddings, downloads the BGE model once), `REPOMIND_QDRANT=1`
-or `REPOMIND_QDRANT_URL=...` (Qdrant vector store), `OPENAI_API_KEY`
-(LLM-composed answers), `GITHUB_TOKEN` (default token for private repos
-when self-hosting).
+or `REPOMIND_QDRANT_URL=...` (Qdrant vector store),
+`REPOMIND_LLM_PROVIDER` / `REPOMIND_LLM_MODEL` / `REPOMIND_LLM_BASE_URL`
+plus the provider's key var (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+`SARVAM_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`)
+for LLM-composed answers — or just use the LLM Settings panel in the UI —
+and `GITHUB_TOKEN` (default token for private repos when self-hosting).
 
 Docker: `docker build -t repomind . && docker run -p 8000:8000 repomind`.
 
@@ -91,11 +98,12 @@ src/repomind/
   embeddings.py     Hashing embedder (offline) + FastEmbed (semantic)
   store.py          Hybrid TF-IDF + embedding store, optional Qdrant mirror
   memory.py         Per-session history + follow-up query rewriting
-  answer.py         Extractive cited answers; optional OpenAI composition
+  answer.py         Extractive cited answers (default engine + fallback)
+  llm.py            LLM providers/settings: catalogue, key handling, calls
   service.py        RepoMind orchestrator: ingest + memory-aware chat
   api.py            FastAPI endpoints + serves the web UI
   cli.py            Terminal demo
-  static/index.html Single-page chat UI (ingest panel, sources, chat)
+  static/index.html Single-page chat UI (ingest, LLM settings, sources, chat)
 app.py              Gradio app for Hugging Face Spaces
 scripts/demo.py     Offline smoke demo
 tests/              Offline pytest suite (mocked GitHub, generated fixtures)
@@ -143,12 +151,41 @@ are chunked and indexed exactly like repo files.
    score.
 4. If confidence is below the threshold, RepoMind refuses (“I couldn't
    find that in the ingested sources…”) rather than guessing.
-5. Otherwise `answer.compose_extractive` quotes the most relevant lines
-   per chunk with citations — or, with `OPENAI_API_KEY` set,
-   `answer.compose_with_openai` sends the retrieved context + history to
-   the model with instructions to cite and not to invent. Any LLM failure
-   falls back to extractive.
+5. Otherwise, if an LLM provider is configured, `llm.compose_answer`
+   sends the retrieved context + recent history to that provider with
+   instructions to answer naturally, cite `[source: …]`, and admit when
+   the sources lack the answer; the reply is labelled with its engine
+   (e.g. *via Sarvam AI sarvam-105b*). With no provider — or on any LLM
+   error/timeout/invalid key — `answer.compose_extractive` quotes the
+   most relevant lines per chunk with citations, and a brief note
+   explains the fallback. Chat never fails because the LLM did.
 6. The turn (with citations) is appended to session memory.
+
+### LLM Settings & the key security model
+
+`llm.py` holds a curated provider catalogue (`PROVIDERS`): None/extractive
+(default), OpenAI (`gpt-5-mini`…), Anthropic Claude
+(`claude-sonnet-5-5`…), Sarvam AI (`sarvam-105b`…), Google Gemini, Groq,
+OpenRouter, Ollama (local, no key), and Custom OpenAI-compatible (base
+URL + model + optional key). Every provider allows a custom model id.
+Most are called as OpenAI-compatible chat completions over httpx (no
+provider SDKs); Anthropic uses its Messages API (`x-api-key` +
+`anthropic-version` headers, `system` + `messages`, text content blocks)
+and Sarvam uses `https://api.sarvam.ai/v2/chat/completions` with the
+`api-subscription-key` header.
+
+Settings live in one in-memory `LLMSettings` object on the service:
+`GET /llm/providers`, `GET/POST/DELETE /llm/settings`, `POST /llm/test`
+(tiny ping; can test unsaved settings). The API key exists **only** in
+that object — never on disk, in the index, in logs, or in any response
+(only `key_set` + a masked `••••last4` hint); error messages are built
+without provider response bodies so a key can't leak through them, and
+the UI password fields clear after saving. Changing only the model keeps
+the held key; switching providers never carries a key across; **Clear**
+wipes it and reverts to extractive. Env vars (`REPOMIND_LLM_*` + the
+provider key var; a bare `OPENAI_API_KEY` keeps the legacy behaviour)
+set the startup default for self-hosting. Keys go only to the chosen
+provider — on the public demo Space, prefer a local run for key use.
 
 ## Retrieval details
 
@@ -181,6 +218,12 @@ are chunked and indexed exactly like repo files.
 - `test_api.py` — health/UI (incl. password token field), upload → chat →
   follow-up → delete flow, unsupported upload, private-repo ingest via
   API with the token absent from every response.
+- `test_llm.py` — provider catalogue; settings set/get/clear with the key
+  absent from every response/repr; mocked request shapes per provider
+  (OpenAI-compatible Bearer, Anthropic Messages, Sarvam
+  `api-subscription-key`, Ollama/custom endpoints); test-connection
+  success/failure; extractive fallback on LLM error; env-var defaults;
+  LLM API flow + settings panel in the UI.
 
 ## Limitations & next steps
 
